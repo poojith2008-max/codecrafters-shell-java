@@ -149,7 +149,17 @@ public class Main {
 
             if (isBackground) {
                 int jobId = 1;
-                while (activeJobs.stream().anyMatch(j -> j.jobId == jobId)) {
+                while (true) {
+                    boolean found = false;
+                    for (Job j : activeJobs) {
+                        if (j.jobId == jobId) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        break;
+                    }
                     jobId++;
                 }
 
