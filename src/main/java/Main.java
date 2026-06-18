@@ -126,6 +126,10 @@ public class Main {
 
         if (stdoutFile != null) {
             File file = new File(stdoutFile);
+            File parent = file.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
             processBuilder.redirectOutput(stdoutAppend
                     ? ProcessBuilder.Redirect.appendTo(file)
                     : ProcessBuilder.Redirect.to(file));
@@ -135,6 +139,10 @@ public class Main {
 
         if (stderrFile != null) {
             File file = new File(stderrFile);
+            File parent = file.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
             processBuilder.redirectError(stderrAppend
                     ? ProcessBuilder.Redirect.appendTo(file)
                     : ProcessBuilder.Redirect.to(file));
@@ -237,28 +245,65 @@ public class Main {
             String cmd = cmdTokens.get(0);
             String firstArg = cmdTokens.size() > 1 ? cmdTokens.get(1) : null;
 
-            switch (cmd) {
-                case "exit":
-                    System.exit(0);
-                    break;
-                case "echo":
-                    echo(cmdTokens, System.out);
-                    break;
-                case "type":
-                    type(builtinCommands, firstArg, System.out);
-                    break;
-                case "pwd":
-                    System.out.println(currpath.toAbsolutePath());
-                    break;
-                case "cd":
-                    currpath = changeDirectory(firstArg, currpath, System.err);
-                    break;
-                case "jobs":
-                    listJobs(System.out);
-                    break;
-                default:
-                    execute(cmdTokens, stdoutFile, stdoutAppend, stderrFile,
-                            stderrAppend, isBackground, commandStr, currpath);
+            if (builtinCommands.contains(cmd)) {
+                PrintStream out = System.out;
+                PrintStream err = System.err;
+                FileOutputStream outFos = null;
+                FileOutputStream errFos = null;
+
+                try {
+                    if (stdoutFile != null) {
+                        File file = new File(stdoutFile);
+                        File parent = file.getParentFile();
+                        if (parent != null) {
+                            parent.mkdirs();
+                        }
+                        outFos = new FileOutputStream(file, stdoutAppend);
+                        out = new PrintStream(outFos);
+                    }
+                    if (stderrFile != null) {
+                        File file = new File(stderrFile);
+                        File parent = file.getParentFile();
+                        if (parent != null) {
+                            parent.mkdirs();
+                        }
+                        errFos = new FileOutputStream(file, stderrAppend);
+                        err = new PrintStream(errFos);
+                    }
+
+                    switch (cmd) {
+                        case "exit":
+                            System.exit(0);
+                            break;
+                        case "echo":
+                            echo(cmdTokens, out);
+                            break;
+                        case "type":
+                            type(builtinCommands, firstArg, out);
+                            break;
+                        case "pwd":
+                            out.println(currpath.toAbsolutePath());
+                            break;
+                        case "cd":
+                            currpath = changeDirectory(firstArg, currpath, err);
+                            break;
+                        case "jobs":
+                            listJobs(out);
+                            break;
+                    }
+                } catch (FileNotFoundException e) {
+                    System.err.println(e.getMessage());
+                } finally {
+                    if (outFos != null) {
+                        out.close();
+                    }
+                    if (errFos != null) {
+                        err.close();
+                    }
+                }
+            } else {
+                execute(cmdTokens, stdoutFile, stdoutAppend, stderrFile,
+                        stderrAppend, isBackground, commandStr, currpath);
             }
         }
     }
