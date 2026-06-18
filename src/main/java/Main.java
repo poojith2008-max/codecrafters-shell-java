@@ -22,6 +22,10 @@ public class Main {
 
     private static final List<Job> activeJobs = new ArrayList<>();
     private static final Set<Integer> finishedJobIds = ConcurrentHashMap.newKeySet();
+    private static final Set<String> builtinCommands = new HashSet<>();
+    static {
+        fillBuiltinCommands(builtinCommands);
+    }
 
     private static boolean isJobDone(Job job) {
         return finishedJobIds.contains(job.jobId) || !job.process.isAlive();
@@ -259,15 +263,30 @@ public class Main {
                 continue;
             }
 
-            Optional<Path> exePathOpt = getValidPath(cmdTokens.get(0));
-            if (!exePathOpt.isPresent()) {
-                System.err.printf("%s: command not found%n", cmdTokens.get(0));
-                return;
+            ProcessBuilder pb;
+            String firstCmd = cmdTokens.get(0);
+            if (builtinCommands.contains(firstCmd)) {
+                String javaExe = System.getProperty("java.home") + File.separator + "bin" + File.separator + "java";
+                String classPath = System.getProperty("java.class.path");
+
+                List<String> subshellArgs = new ArrayList<>();
+                subshellArgs.add(javaExe);
+                subshellArgs.add("--enable-preview");
+                subshellArgs.add("-cp");
+                subshellArgs.add(classPath);
+                subshellArgs.add("Main");
+                subshellArgs.addAll(cmdTokens);
+
+                pb = new ProcessBuilder(subshellArgs);
+            } else {
+                Optional<Path> exePathOpt = getValidPath(firstCmd);
+                if (!exePathOpt.isPresent()) {
+                    System.err.printf("%s: command not found%n", firstCmd);
+                    return;
+                }
+                cmdTokens.set(0, exePathOpt.get().toAbsolutePath().toString());
+                pb = new ProcessBuilder(cmdTokens);
             }
-
-            cmdTokens.set(0, exePathOpt.get().toAbsolutePath().toString());
-
-            ProcessBuilder pb = new ProcessBuilder(cmdTokens);
             pb.directory(currpath.toAbsolutePath().toFile());
 
             if (idx == 0) {
@@ -343,10 +362,38 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        Set<String> builtinCommands = new HashSet<>();
-        fillBuiltinCommands(builtinCommands);
-
         Path currpath = Paths.get("");
+
+        if (args.length > 0) {
+            String cmd = args[0];
+            String firstArg = args.length > 1 ? args[1] : null;
+            List<String> cmdTokens = Arrays.asList(args);
+
+            if (builtinCommands.contains(cmd)) {
+                switch (cmd) {
+                    case "exit":
+                        System.exit(0);
+                        break;
+                    case "echo":
+                        echo(cmdTokens, System.out);
+                        break;
+                    case "type":
+                        type(builtinCommands, firstArg, System.out);
+                        break;
+                    case "pwd":
+                        System.out.println(currpath.toAbsolutePath());
+                        break;
+                    case "cd":
+                        changeDirectory(firstArg, currpath, System.err);
+                        break;
+                    case "jobs":
+                        listJobs(System.out);
+                        break;
+                }
+            }
+            System.exit(0);
+        }
+
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
