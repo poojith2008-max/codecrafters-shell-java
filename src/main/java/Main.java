@@ -181,6 +181,149 @@ public class Main {
         } catch (IOException | InterruptedException e) {
             throw new RuntimeException(e);
         }
+    private static void executePipeline(List<String> tokens, Path currpath) {
+        boolean isBackground = false;
+        if (!tokens.isEmpty()) {
+            String lastToken = tokens.get(tokens.size() - 1);
+            if (lastToken.equals("&")) {
+                isBackground = true;
+                tokens.remove(tokens.size() - 1);
+            } else if (lastToken.endsWith("&")) {
+                isBackground = true;
+                tokens.set(tokens.size() - 1, lastToken.substring(0, lastToken.length() - 1));
+            }
+        }
+
+        List<List<String>> stages = new ArrayList<>();
+        List<String> currentStage = new ArrayList<>();
+
+        for (String token : tokens) {
+            if (token.equals("|")) {
+                if (!currentStage.isEmpty()) {
+                    stages.add(currentStage);
+                    currentStage = new ArrayList<>();
+                }
+            } else {
+                currentStage.add(token);
+            }
+        }
+        if (!currentStage.isEmpty()) {
+            stages.add(currentStage);
+        }
+
+        if (stages.isEmpty()) return;
+
+        List<ProcessBuilder> builders = new ArrayList<>();
+
+        for (int idx = 0; idx < stages.size(); idx++) {
+            List<String> stageTokens = stages.get(idx);
+            
+            String stdoutFile = null;
+            boolean stdoutAppend = false;
+            String stderrFile = null;
+            boolean stderrAppend = false;
+            List<String> cmdTokens = new ArrayList<>();
+
+            for (int i = 0; i < stageTokens.size(); i++) {
+                String token = stageTokens.get(i);
+                if (token.equals(">") || token.equals("1>")) {
+                    stdoutFile = stageTokens.get(++i);
+                } else if (token.equals(">>") || token.equals("1>>")) {
+                    stdoutFile = stageTokens.get(++i);
+                    stdoutAppend = true;
+                } else if (token.equals("2>")) {
+                    stderrFile = stageTokens.get(++i);
+                } else if (token.equals("2>>")) {
+                    stderrFile = stageTokens.get(++i);
+                    stderrAppend = true;
+                } else {
+                    cmdTokens.add(token);
+                }
+            }
+
+            if (cmdTokens.isEmpty()) {
+                continue;
+            }
+
+            Optional<Path> exePathOpt = getValidPath(cmdTokens.get(0));
+            if (!exePathOpt.isPresent()) {
+                System.err.printf("%s: command not found%n", cmdTokens.get(0));
+                return;
+            }
+
+            cmdTokens.set(0, exePathOpt.get().toAbsolutePath().toString());
+
+            ProcessBuilder pb = new ProcessBuilder(cmdTokens);
+            pb.directory(currpath.toAbsolutePath().toFile());
+
+            if (idx == 0) {
+                pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            }
+            if (idx == stages.size() - 1) {
+                if (stdoutFile != null) {
+                    File file = new File(stdoutFile);
+                    File parent = file.getParentFile();
+                    if (parent != null) {
+                        parent.mkdirs();
+                    }
+                    pb.redirectOutput(stdoutAppend
+                            ? ProcessBuilder.Redirect.appendTo(file)
+                            : ProcessBuilder.Redirect.to(file));
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                }
+            }
+            
+            if (stderrFile != null) {
+                File file = new File(stderrFile);
+                File parent = file.getParentFile();
+                if (parent != null) {
+                    parent.mkdirs();
+                }
+                pb.redirectError(stderrAppend
+                        ? ProcessBuilder.Redirect.appendTo(file)
+                        : ProcessBuilder.Redirect.to(file));
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            }
+
+            builders.add(pb);
+        }
+
+        if (builders.isEmpty()) return;
+
+        if (isBackground) {
+            try {
+                List<Process> processes = ProcessBuilder.startPipeline(builders);
+                Process lastProcess = processes.get(processes.size() - 1);
+                int jobId = 1;
+                while (true) {
+                    boolean found = false;
+                    for (Job j : activeJobs) {
+                        if (j.jobId == jobId) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        break;
+                    }
+                    jobId++;
+                }
+                Job job = new Job(jobId, lastProcess, lastProcess.pid(), "pipeline");
+                activeJobs.add(job);
+                System.out.printf("[%d] %d%n", jobId, lastProcess.pid());
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        } else {
+            try {
+                List<Process> processes = ProcessBuilder.startPipeline(builders);
+                processes.get(processes.size() - 1).waitFor();
+            } catch (IOException | InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
     }
 
     public static void main(String[] args) {
@@ -198,6 +341,11 @@ public class Main {
             List<String> tokens = tokenize(input);
 
             if (tokens.isEmpty()) continue;
+
+            if (tokens.contains("|")) {
+                executePipeline(tokens, currpath);
+                continue;
+            }
 
             String stdoutFile = null;
             boolean stdoutAppend = false;
