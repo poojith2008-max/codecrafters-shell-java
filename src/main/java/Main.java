@@ -359,7 +359,10 @@ public class Main {
         if (arguments == null) return currpath;
 
         if ("~".equals(arguments.trim())) {
-            arguments = System.getProperty("user.home");
+            arguments = System.getenv("HOME");
+            if (arguments == null || arguments.isEmpty()) {
+                arguments = System.getProperty("user.home");
+            }
         }
 
         Path newPath = currpath.resolve(arguments).toAbsolutePath().normalize();
