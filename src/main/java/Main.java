@@ -2,6 +2,7 @@ import java.io.*;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Main {
 
@@ -20,6 +21,11 @@ public class Main {
     }
 
     private static final List<Job> activeJobs = new ArrayList<>();
+    private static final Set<Integer> finishedJobIds = ConcurrentHashMap.newKeySet();
+
+    private static boolean isJobDone(Job job) {
+        return finishedJobIds.contains(job.jobId) || !job.process.isAlive();
+    }
 
     private static void sortJobs() {
         activeJobs.sort(Comparator.comparingInt(j -> j.jobId));
@@ -45,12 +51,13 @@ public class Main {
         List<Job> finished = new ArrayList<>();
 
         for (Job job : activeJobs) {
-            if (!job.process.isAlive()) finished.add(job);
+            if (isJobDone(job)) finished.add(job);
         }
 
         for (Job job : finished) {
             printJob(job, getMarker(job), "Done", System.out);
             activeJobs.remove(job);
+            finishedJobIds.remove(job.jobId);
         }
     }
 
@@ -59,7 +66,7 @@ public class Main {
         List<Job> finished = new ArrayList<>();
 
         for (Job job : activeJobs) {
-            if (job.process.isAlive()) {
+            if (!isJobDone(job)) {
                 printJob(job, getMarker(job), "Running", out);
             } else {
                 printJob(job, getMarker(job), "Done", out);
@@ -68,6 +75,9 @@ public class Main {
         }
 
         activeJobs.removeAll(finished);
+        for (Job job : finished) {
+            finishedJobIds.remove(job.jobId);
+        }
     }
 
     private static void executeBuiltin(List<String> cmdTokens, PrintStream out,
@@ -173,6 +183,8 @@ public class Main {
 
                 Job job = new Job(jobId, process, process.pid(), commandStr);
                 activeJobs.add(job);
+                final int jId = jobId;
+                process.onExit().thenAccept(p -> finishedJobIds.add(jId));
                 System.out.printf("[%d] %d%n", jobId, process.pid());
             } else {
                 process.waitFor();
@@ -314,6 +326,8 @@ public class Main {
                 }
                 Job job = new Job(jobId, lastProcess, lastProcess.pid(), "pipeline");
                 activeJobs.add(job);
+                final int jId = jobId;
+                lastProcess.onExit().thenAccept(p -> finishedJobIds.add(jId));
                 System.out.printf("[%d] %d%n", jobId, lastProcess.pid());
             } catch (IOException e) {
                 throw new RuntimeException(e);
