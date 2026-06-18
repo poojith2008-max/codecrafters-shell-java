@@ -181,6 +181,8 @@ public class Main {
         } catch (IOException | InterruptedException e) {
             throw new RuntimeException(e);
         }
+    }
+
     private static void executePipeline(List<String> tokens, Path currpath) {
         boolean isBackground = false;
         if (!tokens.isEmpty()) {
