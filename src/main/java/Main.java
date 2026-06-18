@@ -276,6 +276,7 @@ public class Main {
         StringBuilder currentToken = new StringBuilder();
         boolean insideSingleQuote = false;
         boolean insideDoubleQuote = false;
+        boolean inToken = false;
 
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
@@ -289,26 +290,51 @@ public class Main {
             } else if (insideDoubleQuote) {
                 if (c == '"') {
                     insideDoubleQuote = false;
+                } else if (c == '\\') {
+                    if (i + 1 < input.length()) {
+                        char next = input.charAt(i + 1);
+                        if (next == '$' || next == '`' || next == '"' || next == '\\' || next == '\n') {
+                            currentToken.append(next);
+                            i++;
+                        } else {
+                            currentToken.append(c);
+                        }
+                    } else {
+                        currentToken.append(c);
+                    }
                 } else {
                     currentToken.append(c);
                 }
             } else {
                 if (c == '\'') {
                     insideSingleQuote = true;
+                    inToken = true;
                 } else if (c == '"') {
                     insideDoubleQuote = true;
+                    inToken = true;
+                } else if (c == '\\') {
+                    if (i + 1 < input.length()) {
+                        char next = input.charAt(i + 1);
+                        currentToken.append(next);
+                        i++;
+                    } else {
+                        currentToken.append(c);
+                    }
+                    inToken = true;
                 } else if (c == ' ') {
-                    if (currentToken.length() > 0) {
+                    if (inToken) {
                         tokens.add(currentToken.toString());
                         currentToken.setLength(0);
+                        inToken = false;
                     }
                 } else {
                     currentToken.append(c);
+                    inToken = true;
                 }
             }
         }
 
-        if (currentToken.length() > 0) {
+        if (inToken) {
             tokens.add(currentToken.toString());
         }
 
